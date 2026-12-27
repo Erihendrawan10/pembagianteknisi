@@ -1183,7 +1183,6 @@ function renderTugas(){
     +'<p class="hint">'+esc(fmtDate(S.date))+'.</p>'
     +(rows.length?'<p class="hint">Order hari ini <b>'+(dicekStatus?'sudah':'belum')+'</b> dicek korlap.</p>':'')
     +'</div>';
-  if(rows.length) h+='<div class="row" style="margin:0 0 12px"><button class="btn primary" data-act="copyall" type="button">Salin semua customer ('+rows.length+')</button></div>';
   const noGeo=avail.filter(function(t){return t.lat==null;});
   if(noGeo.length) h+='<p class="notice">Domisili '+esc(noGeo.map(function(t){return t.nama;}).join(', '))+' belum terbaca (kecamatan tidak dikenali), jadi tidak ikut pembagian otomatis. Perbaiki di tab Teknisi atau pilih manual.</p>';
   if(unassigned.length){
@@ -1441,24 +1440,17 @@ function waText(t,part){
   return s.trim();
 }
 function custText(m){
-  const a=waAlamat(m), t=techById(S.day.assign[m.key]);
-  let s='*'+(m.nama||'Tanpa nama')+'*\n'+fmtDate(S.date)+'\n';
+  const a=waAlamat(m);
+  let s='*'+(m.nama||'Tanpa nama')+'*\n';
   if(m.telp) s+='\uD83D\uDCDE '+m.telp+'\n';
   if(a.teks) s+='\uD83D\uDCCD '+a.teks+'\n';
   if(m.note) s+='\uD83D\uDCDD '+m.note+'\n';
   if(a.urls.length) s+='\uD83D\uDDFA\uFE0F '+a.urls[0]+'\n';
-  if(t) s+='Teknisi: '+t.nama+'\n';
   return s.trim();
 }
 function copyOne(key){
   const m=S.dayRows.find(function(x){return x.key===key;});
   if(m) copyText(custText(m),'Data '+(m.nama||'customer'));
-}
-function copyAll(){
-  const blok=availTechs().filter(function(t){return membersOf(t.id).length;}).map(function(t){return waText(t);});
-  const sisa=S.dayRows.filter(function(r){return !S.day.assign[r.key];});
-  if(sisa.length) blok.push('*BELUM DAPAT TEKNISI*\n\n'+sisa.map(custText).join('\n\n'));
-  copyText(blok.join('\n\n----------\n\n'),'Semua customer');
 }
 // Tandai order tidak bisa dikerjakan: tulis ke kolom Teknisi di spreadsheet.
 function tulisReschedule(r,nilai,pesanOk){
@@ -1535,7 +1527,6 @@ function onTugasClick(e){
     copyText(waText(t,part),label);
   }
   else if(act==='copy1') copyOne(b.getAttribute('data-key'));
-  else if(act==='copyall') copyAll();
   else if(act==='off') toggleOff(tid,true);
   else if(act==='on') toggleOff(tid,false);
   else if(act==='undo') doUndo();
