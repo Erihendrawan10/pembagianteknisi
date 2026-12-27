@@ -410,7 +410,8 @@ function mapRows(aoa,nums){
     const pn=parseNote(r.note);
     const tekKolom=tekIdx>=0?String(c[tekIdx]||'').trim():'';
     // Kolom Teknisi berisi "Reschedule <tanggal> (<nama>)" bila order tidak dikerjakan pada tanggal itu.
-    const rm=tekKolom.match(/^reschedule(?:\s+(\d{4}-\d{2}-\d{2}))?/i);
+    const RESCHED_RE=/\b(re[\s-]*s(?:ch|k|h)[a-z]*[dj][a-z]*|re[\s-]*sche[a-z]*|rsch[a-z]*|(?:di)?tunda|pending|(?:di)?undur|mundur|cancel[a-z]*|(?:di)?batal(?:kan)?|jadwal\s*ulang|(?:ganti|pindah)\s*(?:jadwal|hari|tanggal))\b/i;
+    const rm=RESCHED_RE.test(tekKolom)?[tekKolom,(tekKolom.match(/\d{4}-\d{2}-\d{2}/)||[])[0]]:null;
     r.resched=false; r.reschedNote='';
     if(rm){ r.reschedNote=tekKolom; r.resched=!rm[1]||!r.date||rm[1]===r.date; }
     r.jam=pn.jam; r.jamText=pn.jamText; r.pin=rm?pn.pin:(tekKolom||pn.pin); r.pinKolom=!rm&&!!tekKolom; r.tekCell=tekKolom; r.toren=pn.toren; r.rest=pn.rest;
@@ -708,7 +709,7 @@ function placeJobs(jobs,techs,cap,assign,rowByKey){
 /*LOGIC_END*/
 
 // ---------- UI ----------
-const APP_VERSION='2.2';
+const APP_VERSION='2.3';
 const AUTO_MIN=1; // baca ulang spreadsheet tiap 1 menit
 const $=function(id){return document.getElementById(id);};
 const esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
@@ -862,10 +863,7 @@ function writeBack(){
     if(r.tekCell&&!/^reschedule/i.test(r.tekCell)&&!cur&&!S.force.has(r.key)) return;
     items.push({r:r,baris:r.baris,nama:r.nama,telp:r.telp,alamat:r.alamat,nilai:t.nama});
   });
-  (S.reschedRows||[]).forEach(function(r){
-    if(r.baris&&r.tekCell!=='Reschedule') items.push({r:r,baris:r.baris,nama:r.nama,telp:r.telp,alamat:r.alamat,nilai:'Reschedule'});
-  });
-  if(!items.length){ S.wbToast=false; return Promise.resolve(); }
+    if(!items.length){ S.wbToast=false; return Promise.resolve(); }
   S.wbBusy=true;
   const date=S.date, notify=S.wbToast; S.wbToast=false;
   const kirim=items.map(function(i){return {baris:i.baris,nama:i.nama,telp:i.telp,alamat:i.alamat,nilai:i.nilai};});
@@ -1105,6 +1103,7 @@ function stopHTML(m,i,tid){
     +'</div><div class="acts"><select class="mv" data-key="'+esc(m.key)+'" aria-label="Pindahkan '+esc(m.nama)+' ke teknisi lain">'
     +(tid?'':'<option value="">Pilih teknisi</option>')+moveOptions(tid)+'</select>'
     +'<button class="btn '+(rsArmed?'danger':'ghost')+' small" data-act="resched" data-key="'+esc(m.key)+'" type="button">'+(rsArmed?'Yakin reschedule?':'Reschedule')+'</button>'
+    +'<button class="btn ghost small" data-act="copy1" data-key="'+esc(m.key)+'" type="button">Salin</button>'
     +'</div></li>';
 }
 // Ubah nomor telepon jadi format wa.me (62xxxxxxxxxx). Kosong bila tidak ada nomor.
@@ -1184,6 +1183,7 @@ function renderTugas(){
     +'<p class="hint">'+esc(fmtDate(S.date))+'.</p>'
     +(rows.length?'<p class="hint">Order hari ini <b>'+(dicekStatus?'sudah':'belum')+'</b> dicek korlap.</p>':'')
     +'</div>';
+  if(rows.length) h+='<div class="row" style="margin:0 0 12px"><button class="btn primary" data-act="copyall" type="button">Salin semua customer ('+rows.length+')</button></div>';
   const noGeo=avail.filter(function(t){return t.lat==null;});
   if(noGeo.length) h+='<p class="notice">Domisili '+esc(noGeo.map(function(t){return t.nama;}).join(', '))+' belum terbaca (kecamatan tidak dikenali), jadi tidak ikut pembagian otomatis. Perbaiki di tab Teknisi atau pilih manual.</p>';
   if(unassigned.length){
@@ -1440,6 +1440,26 @@ function waText(t,part){
   });
   return s.trim();
 }
+function custText(m){
+  const a=waAlamat(m), t=techById(S.day.assign[m.key]);
+  let s='*'+(m.nama||'Tanpa nama')+'*\n'+fmtDate(S.date)+'\n';
+  if(m.telp) s+='\uD83D\uDCDE '+m.telp+'\n';
+  if(a.teks) s+='\uD83D\uDCCD '+a.teks+'\n';
+  if(m.note) s+='\uD83D\uDCDD '+m.note+'\n';
+  if(a.urls.length) s+='\uD83D\uDDFA\uFE0F '+a.urls[0]+'\n';
+  if(t) s+='Teknisi: '+t.nama+'\n';
+  return s.trim();
+}
+function copyOne(key){
+  const m=S.dayRows.find(function(x){return x.key===key;});
+  if(m) copyText(custText(m),'Data '+(m.nama||'customer'));
+}
+function copyAll(){
+  const blok=availTechs().filter(function(t){return membersOf(t.id).length;}).map(function(t){return waText(t);});
+  const sisa=S.dayRows.filter(function(r){return !S.day.assign[r.key];});
+  if(sisa.length) blok.push('*BELUM DAPAT TEKNISI*\n\n'+sisa.map(custText).join('\n\n'));
+  copyText(blok.join('\n\n----------\n\n'),'Semua customer');
+}
 // Tandai order tidak bisa dikerjakan: tulis ke kolom Teknisi di spreadsheet.
 function tulisReschedule(r,nilai,pesanOk){
   toast('Menyimpan ke spreadsheet...');
@@ -1514,6 +1534,8 @@ function onTugasClick(e){
     const label='Pesan untuk '+t.nama+(part&&part.total>1?(' (bagian '+part.idx+'/'+part.total+')'):'');
     copyText(waText(t,part),label);
   }
+  else if(act==='copy1') copyOne(b.getAttribute('data-key'));
+  else if(act==='copyall') copyAll();
   else if(act==='off') toggleOff(tid,true);
   else if(act==='on') toggleOff(tid,false);
   else if(act==='undo') doUndo();
